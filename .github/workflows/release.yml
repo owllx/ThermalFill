@@ -1,0 +1,59 @@
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build ThermalFill.exe
+        shell: pwsh
+        run: |
+          $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          if (-not (Test-Path $csc)) { $csc = "$env:WINDIR\Microsoft.NET\Framework\v4.0.30319\csc.exe" }
+          if (-not (Test-Path $csc)) { throw "csc.exe not found" }
+
+          function Find-Ref([string]$dll) {
+            $dirs = @(
+              "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\WPF",
+              "$env:WINDIR\Microsoft.NET\Framework\v4.0.30319\WPF",
+              "C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.0")
+            foreach ($d in $dirs) {
+              $p = Join-Path $d $dll
+              if (Test-Path $p) { return $p }
+            }
+            $f = Get-ChildItem -Path "$env:WINDIR\assembly","$env:WINDIR\Microsoft.NET\assembly" `
+                   -Filter $dll -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($f) { return $f.FullName }
+            throw "$dll not found"
+          }
+
+          $refs = @('UIAutomationClient.dll','UIAutomationTypes.dll','WindowsBase.dll') | ForEach-Object { '/r:' + (Find-Ref $_) }
+
+          & $csc /nologo /target:winexe /platform:anycpu /optimize+ `
+            /out:ThermalFill.exe /win32manifest:src\ThermalFill.manifest `
+            /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll `
+            @refs src\ThermalFill.cs
+
+          if (-not (Test-Path ThermalFill.exe)) { throw "build failed" }
+          Get-Item ThermalFill.exe | Format-List Name,Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ThermalFill
+          path: ThermalFill.exe
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ThermalFill.exe
+          generate_release_notes: true

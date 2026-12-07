@@ -1,0 +1,7 @@
+*.exe
+*.new
+ThermalFill.ini
+ThermalFill-scan.ini
+ThermalFill-log.txt
+ThermalFill-cameras.csv
+run.log
